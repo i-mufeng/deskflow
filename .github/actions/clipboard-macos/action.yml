@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: (C) 2026 Deskflow Contributors
+# SPDX-License-Identifier: MIT
+
+name: Package Deskflow for Apple Silicon
+description: Build, test, and ad-hoc sign a self-contained macOS 14+ application
+
+runs:
+  using: composite
+  steps:
+    - name: Install Qt and OpenSSL
+      uses: ./.github/actions/install-dependencies
+      with:
+        qt-version: "6.11.3"
+
+    - name: Build the application and test executables
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$(uname -m)" = arm64
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14 \
+          -DOPENSSL_ROOT_DIR="$(brew --prefix openssl)" \
+          -DBUILD_OSX_BUNDLE=ON -DBUILD_INSTALLER=OFF \
+          -DBUILD_TESTS=ON -DSKIP_BUILD_TESTS=ON
+        cmake --build build --config Release --parallel 4
+
+    - name: Run unit tests including macOS clipboard tests
+      shell: bash
+      env:
+        QT_QPA_PLATFORM: offscreen
+      run: |
+        set -euo pipefail
+        ctest --test-dir build/src/unittests --show-only=json-v1 \
+          | jq -r '.tests[].name' > "$RUNNER_TEMP/registered-tests.txt"
+        for test_name in ClipboardTests ClipboardLoopGuardTests ClipboardLineEndingsTests OSXClipboardTests; do
+          grep -Fx "$test_name" "$RUNNER_TEMP/registered-tests.txt"
+        done
+        ctest --test-dir build/src/unittests --no-tests=error --output-on-failure --timeout 90
+
+    - name: Bundle Qt, ad-hoc sign and archive Deskflow
+      shell: bash
+      run: |
+        set -euo pipefail
+        stage="$RUNNER_TEMP/deskflow-stage"
+        cmake --install build --config Release --prefix "$stage"
+        app="$stage/Deskflow.app"
+        # Deploy the core alongside the GUI. No development entitlements,
+        # Apple Developer account or notarization credentials are required.
+        macdeployqt "$app" -executable="$app/Contents/MacOS/deskflow-core" -codesign=-
+        ditto -c -k --keepParent "$app" Deskflow-macOS-arm64.zip
+
+    - name: Verify the unpacked signature, dependencies and both executables
+      shell: bash
+      run: |
+        set -euo pipefail
+        dest="$(mktemp -d)"
+        ditto -x -k Deskflow-macOS-arm64.zip "$dest"
+        app="$dest/Deskflow.app"
+        codesign --verify --deep --strict --verbose=2 "$app"
+        test -d "$app/Contents/Frameworks/QtCore.framework"
+        test -f "$app/Contents/PlugIns/platforms/libqcocoa.dylib"
+        for name in Deskflow deskflow-core; do
+          exe="$app/Contents/MacOS/$name"
+          lipo "$exe" -verify_arch arm64
+          otool -L "$exe" > "$dest/$name.deps"
+          if grep -E '^[[:space:]]+/(Users/|opt/|usr/local/|private/|Volumes/)' "$dest/$name.deps"; then
+            echo "::error::Unexpected non-system dependency in $name"
+            exit 1
+          fi
+          env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin "$exe" --version
+        done
+        shasum -a 256 Deskflow-macOS-arm64.zip >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload the verified macOS app
+      uses: actions/upload-artifact@v7
+      with:
+        path: Deskflow-macOS-arm64.zip
+        archive: false
+        if-no-files-found: error

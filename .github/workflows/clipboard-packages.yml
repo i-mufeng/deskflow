@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+name: Clipboard packages
+
+on:
+  push:
+    branches: [clipboard-fix]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clipboard-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: ${{ matrix.target.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: Windows x64
+            os: windows
+            runner: windows-2022
+          - name: macOS arm64
+            os: macos
+            runner: macos-15
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # GitHub does not copy tags into a default-branch-only fork. CMake
+      # derives its version from the nearest annotated upstream release.
+      - name: Fetch the upstream version tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/deskflow/deskflow.git refs/tags/v1.27.0:refs/tags/v1.27.0
+          test "$(git rev-parse v1.27.0^{commit})" = 081f6478e654a112168879e67a41ce7d7e4ae3af
+          git describe --long --match v1.27.0
+      - name: Build and test Windows
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/clipboard-windows
+      - name: Build and test macOS
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/clipboard-macos

@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: MIT
+name: Package Deskflow for Windows x64
+description: Build and test the clipboard fixes, then package the installer and portable application
+
+runs:
+  using: composite
+  steps:
+    - name: Set up MSVC x64
+      uses: TheMrMilchmann/setup-msvc-dev@v4
+      with:
+        arch: amd64
+        spectre: true
+
+    # Use Deskflow's prebuilt Qt SDK, OpenSSL-only vcpkg build and WiX extensions.
+    - name: Install dependencies
+      id: deps
+      uses: ./.github/actions/install-dependencies
+      with:
+        qt-version: '6.11.3'
+        vcpkg-triplet: x64-windows-release
+
+    - name: Configure and build
+      shell: pwsh
+      env:
+        VCPKG_CMAKE_ARGS: ${{ steps.deps.outputs.vcpkg-cmake-config }}
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $argsVcpkg = $env:VCPKG_CMAKE_ARGS.Trim() -split '\s+'
+        $label = 'clipboard-' + $env:GITHUB_SHA.Substring(0, 8)
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON -DSKIP_BUILD_TESTS=ON -DBUILD_INSTALLER=ON "-DPACKAGE_VERSION_LABEL=$label" @argsVcpkg
+        cmake --build build --config Release --parallel 8
+
+    - name: Require the clipboard regressions and run all unit tests
+      shell: pwsh
+      env:
+        QT_QPA_PLATFORM: offscreen
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $suite = ctest --test-dir build/src/unittests --show-only=json-v1 | ConvertFrom-Json
+        foreach ($test in 'ClipboardTests', 'ClipboardLineEndingsTests', 'ClipboardLoopGuardTests', 'MSWindowsClipboardTests') {
+          if ($test -notin $suite.tests.name) { throw "Missing CTest registration for $test" }
+        }
+        ctest --test-dir build/src/unittests --no-tests=error --output-on-failure --timeout 90
+
+    - name: Package MSI and portable ZIP, then smoke-test the unpacked core
+      shell: pwsh
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        cmake --build build --config Release --target package
+        $msi = Get-Item -Path 'build/deskflow-*-win-x64.msi'
+        $zip = Get-Item -Path 'build/deskflow-*-win-x64-portable.zip'
+        if (!$msi.Length -or !$zip.Length) { throw 'Missing Windows package' }
+        $destination = Join-Path $env:RUNNER_TEMP 'deskflow-portable'
+        Expand-Archive -LiteralPath $zip.FullName -DestinationPath $destination
+        $core = Get-ChildItem -LiteralPath $destination -Filter deskflow-core.exe -Recurse -File | Select-Object -First 1
+        if (!$core) { throw 'Portable package has no core executable' }
+        $required = @(
+          'deskflow.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'plugins/platforms/qwindows.dll',
+          'libssl-3-x64.dll', 'libcrypto-3-x64.dll', 'settings/Deskflow.conf'
+        )
+        foreach ($item in $required) {
+          if (!(Test-Path -LiteralPath (Join-Path $core.DirectoryName $item))) { throw "Missing portable component $item" }
+        }
+        # Keep the build-time SDKs off PATH to catch missing runtime DLLs.
+        $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+        & $core.FullName --version
+
+    - name: Upload Windows packages
+      uses: actions/upload-artifact@v7
+      with:
+        name: deskflow-windows-x64
+        path: |
+          build/deskflow-*-win-x64.msi
+          build/deskflow-*-win-x64-portable.zip
+        compression-level: 0
+        if-no-files-found: error
