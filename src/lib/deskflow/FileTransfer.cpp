@@ -193,8 +193,10 @@ public:
         --m_pending;
       else if (op == 'D' && paths.isEmpty() && m_inbox.size() < windowSize)
         m_inbox.push_back(payload);
-      else
-        cancelled = true; // C or unexpected message
+      else {
+        m_peerCancelled = op == 'C';
+        cancelled = true;
+      }
     }
     m_changed.notify_one();
   }
@@ -223,7 +225,7 @@ protected:
     } else {
       success = paths.isEmpty() ? receiveFiles(user.base) : sendFiles();
     }
-    if (!success)
+    if (!success && !m_peerCancelled)
       link->post('C', id);
   }
 
@@ -307,6 +309,7 @@ private:
   int m_pending = 0;
   QStringList m_completed;
   bool m_published = false;
+  std::atomic_bool m_peerCancelled{false};
 };
 
 namespace {
@@ -356,6 +359,7 @@ public:
     m_peer = link;
     m_token = token;
     m_received.start();
+    m_check.start();
     listen();
     LOG_INFO("file paste offer ready");
   }
@@ -419,10 +423,8 @@ private:
     m_dialog->setAutoClose(false);
     m_dialog->setAutoReset(false);
     connect(m_dialog.get(), &QProgressDialog::canceled, this, [this] {
-      if (m_job) {
+      if (m_job)
         m_job->cancel();
-        m_job->link->post('C', m_job->id);
-      }
     });
     m_dialog->setValue(0);
     LOG_INFO("file paste %s started", m_receiving ? "receive" : "send");
@@ -431,9 +433,12 @@ private:
 
   void poll()
   {
-    if (m_peer && (!m_peer->ready || (!m_job && (m_received.hasExpired(offerLifetime) ||
-        (m_received.elapsed() > 1000 && !FilePaste::current(m_token)))))) {
+    if (m_peer && !m_peer->ready) {
       clearOffer();
+    } else if (m_peer && !m_job && m_check.hasExpired(1000)) {
+      m_check.restart();
+      if (m_received.hasExpired(offerLifetime) || !FilePaste::current(m_token))
+        clearOffer();
     }
     if (!m_job)
       return;
@@ -458,17 +463,19 @@ private:
     m_job->wait();
     if (m_job->success) {
       LOG_INFO("file paste %s complete (%lld bytes)", m_receiving ? "receive" : "send", static_cast<long long>(bytes));
+    } else if (!m_job->error.isEmpty()) {
+      LOG_WARN("file paste failed: %s", qPrintable(m_job->error));
     } else {
-      LOG_WARN("file paste cancelled or failed: %s", qPrintable(m_job->error));
+      LOG_INFO("file paste cancelled");
     }
     m_job.reset();
     m_dialog.reset();
-    if (m_peer && m_attempt == m_token)
+    if (m_peer)
       listen();
   }
 
   QTimer m_poll;
-  QElapsedTimer m_received;
+  QElapsedTimer m_received, m_check;
   std::shared_ptr<Link> m_peer;
   QByteArray m_token, m_attempt;
   std::shared_ptr<Job> m_job;

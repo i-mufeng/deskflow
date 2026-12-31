@@ -1,0 +1,44 @@
+# File paste between Windows and macOS
+
+This fork adds file copy and paste to one paired Windows and macOS desktop.
+Install the same build on both computers. Enable clipboard sharing, TLS and
+peer fingerprint checks on the server. The normal clipboard size setting must
+be nonzero. It still limits text and images, while file bytes use a separate
+stream inside the same connection.
+
+1. Select local files or directories in Explorer or Finder and copy with
+   Ctrl+C on Windows or Command+C on macOS.
+2. Move the pointer to the other computer with Deskflow. Open the destination
+   in its file manager. Press Ctrl+V in Explorer or Command+V in Finder.
+3. Keep the destination active. For longer transfers either side can cancel
+   in the progress window. If focus changes, return to the destination and
+   paste again. The native file manager handles duplicate names and the
+   final local copy.
+
+Use the keyboard for the first paste. The pending offer is a private clipboard
+type and does not enable the Paste menu. Dragging, cut/move, network paths,
+filesystem links and virtual files are outside this feature. On a Windows
+keyboard controlling a Mac, the default Command modifier is the Windows key.
+The Mac needs Accessibility permission for the installed Deskflow app.
+
+## Transfer lifecycle
+
+- The server announces DFP1 in the options list. Only supporting peers reply.
+  File offers carry a random ID instead of a path. The source checks the
+  current local file list before honoring the request. Offers expire after
+  30 minutes or when the connection changes. Copy again to renew.
+- After the paste shortcut, one worker per endpoint streams a parent-first
+  tree and file contents. The receiver acknowledges writes to keep at most
+  eight 64 KiB frames outstanding. A SHA-256 digest covers names, structure
+  and bytes. Only a complete validated tree reaches the native clipboard.
+- Temporary files live in DeskflowFilePaste under the signed-in user's
+  temporary directory. Allow room for staging and the destination copy.
+  Failed and cancelled transfers remove their partial trees. Staged copies
+  older than one day are cleaned on a subsequent receive.
+- Limits are 4096 selected roots, 100000 total entries, 16 TiB of content,
+  4096 characters per path and a 32 Mi-character path budget. Files must have
+  portable names. Native ACLs, resource forks and extended attributes are
+  not transferred. Only share files with a trusted paired computer.
+- Logs contain transfer status and byte counts. If a transfer fails, check
+  the Deskflow log, disk capacity, source availability and OS permissions.
+  A sender will decline requests for a selection that has been replaced.

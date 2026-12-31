@@ -29,8 +29,16 @@ struct PasteState
   QByteArray token;
   std::function<void()> request;
   HWND target = nullptr;
+  QString title;
 };
 PasteState state;
+
+QString windowTitle(HWND window)
+{
+  wchar_t title[1024]{};
+  const int count = GetWindowTextW(window, title, 1024);
+  return QString::fromWCharArray(title, count);
+}
 
 bool pressed(int key)
 {
@@ -86,6 +94,7 @@ LRESULT CALLBACK onKey(int code, WPARAM message, LPARAM data)
         [window, token = state.token] {
           if (state.request && !state.target && state.token == token && isExplorer(window) && FilePaste::current(token)) {
             state.target = window;
+            state.title = windowTitle(window);
             auto request = state.request;
             request();
           }
@@ -101,14 +110,15 @@ LRESULT CALLBACK onKey(int code, WPARAM message, LPARAM data)
 // Wait for release of the original shortcut before issuing a native paste.
 // If focus or clipboard contents changed, leave the files ready for a manual
 // paste instead of injecting keystrokes into another application.
-void replay(HWND window, DWORD sequence, int retries)
+void replay(HWND window, const QString &title, DWORD sequence, int retries)
 {
-  if (!isExplorer(window) || !sequence || sequence != GetClipboardSequenceNumber() || extraModifiers()) {
+  if (!isExplorer(window) || title != windowTitle(window) || !sequence || sequence != GetClipboardSequenceNumber() ||
+      extraModifiers()) {
     return;
   }
   if (pressed('V') || pressed(VK_CONTROL)) {
     if (retries > 0) {
-      QTimer::singleShot(50, QCoreApplication::instance(), [=] { replay(window, sequence, retries - 1); });
+      QTimer::singleShot(50, QCoreApplication::instance(), [=] { replay(window, title, sequence, retries - 1); });
     }
     return;
   }
@@ -232,8 +242,9 @@ bool publish(const QByteArray &token, const QStringList &absolutePaths)
     }
   }
   const auto target = state.target;
+  const auto title = state.title;
   const auto sequence = GetClipboardSequenceNumber();
-  QTimer::singleShot(80, QCoreApplication::instance(), [=] { replay(target, sequence, 30); });
+  QTimer::singleShot(80, QCoreApplication::instance(), [=] { replay(target, title, sequence, 30); });
   return true;
 }
 } // namespace FilePaste

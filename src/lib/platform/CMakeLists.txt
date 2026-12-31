@@ -186,6 +186,12 @@ add_library(platform STATIC ${PLATFORM_SOURCES})
 
 target_link_libraries(platform PUBLIC client ${libs})
 
+if(WIN32)
+  # Native clipboard adapters register file offers with the core. Include
+  # this dependency even when linking platform-only clipboard tests.
+  target_link_libraries(platform PRIVATE app)
+endif()
+
 if(UNIX)
   target_link_libraries(platform PRIVATE net app)
 

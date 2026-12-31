@@ -154,7 +154,7 @@ void OSXClipboard::add(Format format, const std::string &data)
     CFDataRef marker = CFDataCreate(nullptr, reinterpret_cast<const UInt8 *>(digest.constData()), digest.size());
     if (!marker)
       return;
-    const auto status = PasteboardPutItemFlavor(m_pboard, 0, pendingFileType(), marker, kPasteboardFlavorNoFlags);
+    const auto status = PasteboardPutItemFlavor(m_pboard, this, pendingFileType(), marker, kPasteboardFlavorNoFlags);
     CFRelease(marker);
     if (status == noErr)
       FileTransfer::accept(data);
