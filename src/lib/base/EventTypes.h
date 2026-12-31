@@ -233,6 +233,9 @@ enum class EventTypes : uint32_t
   /// This event is sent whenever a clipboard chunk is transferred.
   ClipboardSending,
 
+  /// Serialized on the same event queue as keyboard and clipboard traffic.
+  FilePasteSending,
+
   /// Start libei
   EIConnected,
 

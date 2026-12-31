@@ -7,6 +7,7 @@
 #pragma once
 
 #include "deskflow/ClipboardChunk.h"
+#include "deskflow/FileTransfer.h"
 #include "server/ClientProxy1_5.h"
 
 #include <string>
@@ -23,9 +24,14 @@ public:
 
   void setClipboard(ClipboardID id, const IClipboard *clipboard) override;
   bool recvClipboard() override;
+  void setOptions(const OptionsList &options) override;
+
+protected:
+  bool parseMessage(const uint8_t *code) override;
 
 private:
   IEventQueue *m_events;
+  FileTransfer::Channel m_files;
   std::string m_clipboardDataCached;
   ClipboardChunkAssemblyState m_clipboardChunkState;
 };

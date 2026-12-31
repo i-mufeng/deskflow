@@ -62,6 +62,9 @@ public:
 
   void setMode(EHookMode mode);
 
+  //! True while keyboard input is being forwarded to another computer.
+  static bool isRelaying();
+
   //! Copy the hook's physical key state; false until it has observed an event.
   static bool getPhysicalKeyState(BYTE keys[256]);
 

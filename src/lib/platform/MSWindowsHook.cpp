@@ -10,6 +10,7 @@
 #include "base/Log.h"
 #include "deskflow/DisplayException.h"
 
+#include <atomic>
 #include <cstring>
 #include <mutex>
 
@@ -25,7 +26,7 @@ static HHOOK g_getMessage = nullptr;
 static HHOOK g_keyboardLL = nullptr;
 static HHOOK g_mouseLL = nullptr;
 static bool g_screenSaver = false;
-static EHookMode g_mode = kHOOK_DISABLE;
+static std::atomic<EHookMode> g_mode{kHOOK_DISABLE};
 static uint32_t g_zoneSides = 0;
 static int32_t g_zoneSize = 0;
 static int32_t g_xComputer = 0;
@@ -145,6 +146,11 @@ void MSWindowsHook::setMode(EHookMode mode)
     return;
   }
   g_mode = mode;
+}
+
+bool MSWindowsHook::isRelaying()
+{
+  return g_mode == kHOOK_RELAY_EVENTS;
 }
 
 bool MSWindowsHook::getPhysicalKeyState(BYTE keys[256])

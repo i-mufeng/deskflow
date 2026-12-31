@@ -946,6 +946,10 @@ extern const char *const kMsgDMouseWheel1_0;
  */
 extern const char *const kMsgDClipboard;
 
+// File paste v1. PacketStreamFilter delimits each packet: code, operation,
+// 16-byte request ID, payload. H (capability acknowledgment) omits the ID.
+inline constexpr char kMsgFilePaste[] = "DFP1";
+
 /** @} */ // end of protocol_clipboard group
 
 /**

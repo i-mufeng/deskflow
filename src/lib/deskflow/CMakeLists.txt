@@ -40,6 +40,10 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ClipboardLoopGuard.h
   ClipboardChunk.cpp
   ClipboardChunk.h
+  FileStream.cpp
+  FileStream.h
+  FileTransfer.cpp
+  FileTransfer.h
   Computer.cpp
   Computer.h
   DeskflowException.cpp
@@ -97,7 +101,12 @@ target_link_libraries(${lib_name}
     Qt6::Network
   PRIVATE
     platform
+    Qt6::Widgets
 )
+
+if(WIN32)
+  target_link_libraries(app PRIVATE Wtsapi32 Shell32 Advapi32)
+endif()
 
 if(UNIX AND NOT APPLE)
   target_link_libraries(${lib_name} PRIVATE server ${LIBXKBREGISTRY_LINK_LIBRARIES})

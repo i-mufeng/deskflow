@@ -10,6 +10,8 @@
 
 #include "deskflow/IClipboard.h"
 
+#include <QString>
+
 #include <Carbon/Carbon.h>
 #include <vector>
 
@@ -22,8 +24,17 @@ public:
   OSXClipboard();
   virtual ~OSXClipboard();
 
-  //! Test if clipboard is owned by deskflow
-  static bool isOwnedByDeskflow();
+  // Separate the temporary offer from materialized file URLs. Neither should
+  // cause the polling loop to send the clipboard back to the source.
+  static CFStringRef pendingFileType()
+  {
+    return CFSTR("org.deskflow.pending-files");
+  }
+  static CFStringRef stagedFileType()
+  {
+    return CFSTR("org.deskflow.staged-files");
+  }
+  static QString filePath(CFDataRef urlData);
 
   // IClipboard overrides
   bool empty() override;

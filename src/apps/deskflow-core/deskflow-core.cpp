@@ -14,6 +14,7 @@
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
 #include "deskflow/ClientApp.h"
+#include "deskflow/FileTransfer.h"
 #include "deskflow/ServerApp.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 
@@ -128,11 +129,13 @@ int main(int argc, char **argv)
   ipcServer->listen();
 
   QThread coreThread;
+  FileTransfer::start();
   QObject::connect(&coreThread, &QThread::finished, &app, &QApplication::quit);
   coreApp->run(coreThread);
 
   int exitCode = QApplication::exec();
   coreThread.wait();
+  FileTransfer::stop();
 
   if (exitCode == s_exitSuccess) {
     exitCode = coreApp->getExitCode();

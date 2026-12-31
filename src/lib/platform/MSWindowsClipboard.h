@@ -10,6 +10,9 @@
 
 #include "deskflow/IClipboard.h"
 
+#include <QByteArray>
+#include <QStringList>
+
 #include <mutex>
 #include <vector>
 
@@ -45,6 +48,10 @@ public:
   //! Test if clipboard is owned by deskflow
   static bool isOwnedByDeskflow();
 
+  //! Both helpers require the caller to hold the clipboard open.
+  static QStringList filePaths();
+  static bool hasFileOffer(const QByteArray &token);
+
   // IClipboard overrides
   bool empty() override;
   void add(Format, const std::string &data) override;
@@ -72,7 +79,6 @@ private:
   mutable std::mutex m_mutex;
   mutable Time m_time;
   ConverterList m_converters;
-  static UINT s_ownershipFormat;
   IMSWindowsClipboardFacade *m_facade;
   bool m_deleteFacade;
 };

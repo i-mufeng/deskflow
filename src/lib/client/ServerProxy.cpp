@@ -29,7 +29,8 @@
 ServerProxy::ServerProxy(Client *client, deskflow::IStream *stream, IEventQueue *events)
     : m_client(client),
       m_stream(stream),
-      m_events(events)
+      m_events(events),
+      m_files(events, stream, false)
 {
   assert(m_client != nullptr);
   assert(m_stream != nullptr);
@@ -216,6 +217,14 @@ ServerProxy::ConnectionResult ServerProxy::handleMessage(const uint8_t *code)
 ServerProxy::ConnectionResult ServerProxy::parseMessage(const uint8_t *code)
 {
   using enum ConnectionResult;
+
+  if (memcmp(code, kMsgFilePaste, 4) == 0) {
+    if (!m_files.receive()) {
+      requestDisconnect("invalid file paste message");
+      return Disconnect;
+    }
+    return Okay;
+  }
 
   if (memcmp(code, kMsgDMouseMove, 4) == 0) {
     mouseMove();
@@ -768,6 +777,7 @@ void ServerProxy::setOptions()
 
   // forward
   m_client->setOptions(options);
+  m_files.configure(options);
 
   // update modifier table
   for (uint32_t i = 0, n = (uint32_t)options.size(); i < n; i += 2) {

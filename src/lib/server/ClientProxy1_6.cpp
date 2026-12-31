@@ -8,6 +8,8 @@
 
 #include "base/Log.h"
 #include "deskflow/ClipboardChunk.h"
+#include "deskflow/ProtocolTypes.h"
+#include <cstring>
 #include "deskflow/ProtocolUtil.h"
 #include "deskflow/StreamChunker.h"
 #include "io/IStream.h"
@@ -19,7 +21,8 @@
 
 ClientProxy1_6::ClientProxy1_6(const std::string &name, deskflow::IStream *stream, Server *server, IEventQueue *events)
     : ClientProxy1_5(name, stream, server, events),
-      m_events(events)
+      m_events(events),
+      m_files(events, stream, true)
 {
   m_events->addHandler(EventTypes::ClipboardSending, this, [this](const auto &e) {
     ClipboardChunk::send(getStream(), e.getDataObject());
@@ -29,6 +32,23 @@ ClientProxy1_6::ClientProxy1_6(const std::string &name, deskflow::IStream *strea
 ClientProxy1_6::~ClientProxy1_6()
 {
   m_events->removeHandler(EventTypes::ClipboardSending, this);
+}
+
+void ClientProxy1_6::setOptions(const OptionsList &options)
+{
+  auto negotiated = options;
+  if (m_files.configure(options)) {
+    negotiated.insert(negotiated.end(), {kOptionFilePaste, 1});
+  }
+  ClientProxy1_5::setOptions(negotiated);
+}
+
+bool ClientProxy1_6::parseMessage(const uint8_t *code)
+{
+  if (memcmp(code, kMsgFilePaste, 4) == 0) {
+    return m_files.receive();
+  }
+  return ClientProxy1_5::parseMessage(code);
 }
 
 void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)

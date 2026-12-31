@@ -27,6 +27,8 @@ if(WIN32)
     IMSWindowsClipboardFacade.h
     MSWindowsClipboard.cpp
     MSWindowsClipboard.h
+    MSWindowsFilePaste.cpp
+    FilePaste.h
     MSWindowsClipboardAnyTextConverter.cpp
     MSWindowsClipboardAnyTextConverter.h
     MSWindowsClipboardBitmapConverter.cpp
@@ -67,6 +69,8 @@ elseif(APPLE)
     OSXAutoTypes.h
     OSXClipboard.cpp
     OSXClipboard.h
+    OSXFilePaste.mm
+    FilePaste.h
     OSXClipboardAnyBitmapConverter.cpp
     OSXClipboardAnyBitmapConverter.h
     OSXClipboardAnyTextConverter.cpp

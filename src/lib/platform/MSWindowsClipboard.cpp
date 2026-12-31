@@ -9,16 +9,46 @@
 #include "platform/MSWindowsClipboard.h"
 
 #include "base/Log.h"
+#include "deskflow/FileTransfer.h"
 #include "platform/MSWindowsClipboardBitmapConverter.h"
 #include "platform/MSWindowsClipboardFacade.h"
 #include "platform/MSWindowsClipboardHTMLConverter.h"
 #include "platform/MSWindowsClipboardUTF16Converter.h"
 
-//
-// MSWindowsClipboard
-//
+#include <QCryptographicHash>
+#include <QDir>
 
-UINT MSWindowsClipboard::s_ownershipFormat = 0;
+#include <shellapi.h>
+
+#include <cstring>
+
+namespace {
+UINT fileOfferFormat()
+{
+  static const UINT format = RegisterClipboardFormatW(L"Deskflow File Offer v1");
+  return format;
+}
+
+// Keep the actual offer token out of the system clipboard and clipboard history.
+bool setFileOffer(const QByteArray &token)
+{
+  const auto digest = QCryptographicHash::hash(token, QCryptographicHash::Sha256);
+  const auto size = static_cast<SIZE_T>(digest.size());
+  const auto memory = GlobalAlloc(GHND, size);
+  if (!memory) {
+    return false;
+  }
+  if (auto *bytes = GlobalLock(memory)) {
+    std::memcpy(bytes, digest.constData(), size);
+    GlobalUnlock(memory);
+    if (fileOfferFormat() && SetClipboardData(fileOfferFormat(), memory)) {
+      return true;
+    }
+  }
+  GlobalFree(memory);
+  return false;
+}
+} // namespace
 
 MSWindowsClipboard::MSWindowsClipboard(HWND window)
     : m_window(window),
@@ -89,6 +119,17 @@ void MSWindowsClipboard::add(Format format, const std::string &data)
     LOG_DEBUG("not adding 0 bytes to clipboard format: %d", format);
     return;
   }
+  if (format == Format::Files) {
+    if (!FileTransfer::valid(data)) {
+      return;
+    }
+    if (setFileOffer(QByteArray::fromStdString(data))) {
+      FileTransfer::accept(data);
+    } else {
+      LOG_WARN("failed to publish file offer");
+    }
+    return;
+  }
   bool isSucceeded = false;
   // convert data to win32 form
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
@@ -154,6 +195,11 @@ IClipboard::Time MSWindowsClipboard::getTime() const
 
 bool MSWindowsClipboard::has(Format format) const
 {
+  // Explorer may offer thumbnails or a text representation alongside the
+  // files. Do not render those, or send back files we just staged ourselves.
+  if (IsClipboardFormatAvailable(CF_HDROP)) {
+    return format == Format::Files && !isOwnedByDeskflow();
+  }
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
     IMSWindowsClipboardConverter *converter = *index;
     if (converter->getFormat() == format) {
@@ -167,6 +213,10 @@ bool MSWindowsClipboard::has(Format format) const
 
 std::string MSWindowsClipboard::get(Format format) const
 {
+  if (format == Format::Files) {
+    const auto paths = filePaths();
+    return paths.isEmpty() ? std::string{} : FileTransfer::offer(paths);
+  }
   // find the converter for the first clipboard format we can handle
   IMSWindowsClipboardConverter *converter = nullptr;
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
@@ -207,20 +257,69 @@ void MSWindowsClipboard::clearConverters()
 
 bool MSWindowsClipboard::isOwnedByDeskflow()
 {
-  // create ownership format if we haven't yet
-  if (s_ownershipFormat == 0) {
-    s_ownershipFormat = RegisterClipboardFormat(TEXT("Deskflow Ownership"));
-  }
   return (IsClipboardFormatAvailable(getOwnershipFormat()) != 0);
 }
 
 UINT MSWindowsClipboard::getOwnershipFormat()
 {
-  // create ownership format if we haven't yet
-  if (s_ownershipFormat == 0) {
-    s_ownershipFormat = RegisterClipboardFormat(TEXT("Deskflow Ownership"));
-  }
+  static const UINT format = RegisterClipboardFormatW(L"Deskflow Ownership");
+  return format;
+}
 
-  // return the format
-  return s_ownershipFormat;
+bool MSWindowsClipboard::hasFileOffer(const QByteArray &token)
+{
+  DWORD owner = 0;
+  GetWindowThreadProcessId(GetClipboardOwner(), &owner);
+  if (owner != GetCurrentProcessId() || !isOwnedByDeskflow() || token.isEmpty()) {
+    return false;
+  }
+  const auto memory = GetClipboardData(fileOfferFormat());
+  const auto digest = QCryptographicHash::hash(token, QCryptographicHash::Sha256);
+  const auto size = static_cast<SIZE_T>(digest.size());
+  if (!memory || GlobalSize(memory) < size) {
+    return false;
+  }
+  const auto *bytes = GlobalLock(memory);
+  if (!bytes) {
+    return false;
+  }
+  const bool matches = std::memcmp(bytes, digest.constData(), size) == 0;
+  GlobalUnlock(memory);
+  return matches;
+}
+
+QStringList MSWindowsClipboard::filePaths()
+{
+  if (isOwnedByDeskflow() || !IsClipboardFormatAvailable(CF_HDROP)) {
+    return {};
+  }
+  const auto drop = static_cast<HDROP>(GetClipboardData(CF_HDROP));
+  if (!drop) {
+    return {};
+  }
+  const UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
+  // DragQueryFile scans the list for each item. Bound work done while the
+  // system clipboard is open. Directories are traversed later, on demand.
+  if (count > 4096) {
+    LOG_WARN("too many files selected for clipboard sharing");
+    return {};
+  }
+  QStringList paths;
+  for (UINT i = 0; i < count; ++i) {
+    const UINT length = DragQueryFileW(drop, i, nullptr, 0);
+    if (length < 3 || length >= 32768) {
+      return {};
+    }
+    std::wstring buffer(length + 1, L'\0');
+    if (DragQueryFileW(drop, i, buffer.data(), length + 1) != length) {
+      return {};
+    }
+    // A file offer must refer to a local drive, never a UNC or device path.
+    const auto path = QDir::fromNativeSeparators(QString::fromWCharArray(buffer.data(), length));
+    if (!path[0].isLetter() || path[1] != u':' || path[2] != u'/' || path.indexOf(u':', 2) != -1) {
+      return {};
+    }
+    paths.append(path);
+  }
+  return paths;
 }

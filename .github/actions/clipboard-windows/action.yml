@@ -37,7 +37,7 @@ runs:
       run: |
         $PSNativeCommandUseErrorActionPreference = $true
         $suite = ctest --test-dir build/src/unittests --show-only=json-v1 | ConvertFrom-Json
-        foreach ($test in 'ClipboardTests', 'ClipboardLineEndingsTests', 'ClipboardLoopGuardTests', 'MSWindowsClipboardTests') {
+        foreach ($test in 'ClipboardTests', 'ClipboardLineEndingsTests', 'ClipboardLoopGuardTests', 'MSWindowsClipboardTests', 'FileStreamTests') {
           if ($test -notin $suite.tests.name) { throw "Missing CTest registration for $test" }
         }
         ctest --test-dir build/src/unittests --no-tests=error --output-on-failure --timeout 90
