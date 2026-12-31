@@ -323,16 +323,24 @@ bool MSWindowsComputer::setClipboard(ClipboardID, const IClipboard *src)
   MSWindowsClipboard dst(m_window);
   if (src != nullptr) {
     // save clipboard data
-    return Clipboard::copy(&dst, src);
+    if (!Clipboard::copy(&dst, src)) {
+      return false;
+    }
   } else {
     // assert clipboard ownership
     if (!dst.open(0)) {
       return false;
     }
-    dst.empty();
+    const bool claimed = dst.empty();
     dst.close();
-    return true;
+    if (!claimed) {
+      return false;
+    }
   }
+  m_clipboardGuard.remoteWrite(src);
+  m_ignoredClipboardSequence = 0;
+  m_clipboardArmed = true;
+  return true;
 }
 
 void MSWindowsComputer::checkClipboards()
@@ -348,11 +356,8 @@ void MSWindowsComputer::checkClipboards()
   // next reboot we do this double check.  clipboard ownership
   // won't be reflected on other computers until we leave but at
   // least the clipboard itself will work.
-  if (m_ownClipboard && !MSWindowsClipboard::isOwnedByDeskflow()) {
-    LOG_DEBUG("clipboard changed: lost ownership and no notification received");
-    m_ownClipboard = false;
-    sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
-    sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardSelection);
+  if (m_clipboardArmed) {
+    onClipboardChange();
   }
 }
 
@@ -395,11 +400,14 @@ void MSWindowsComputer::screensaver(bool activate)
 
 void MSWindowsComputer::resetOptions()
 {
+  m_clipboardGuard = {};
+  m_ignoredClipboardSequence = 0;
   m_desks->resetOptions();
 }
 
 void MSWindowsComputer::setOptions(const OptionsList &options)
 {
+  m_clipboardGuard.configure(options);
   m_desks->setOptions(options);
 }
 
@@ -1349,15 +1357,26 @@ void MSWindowsComputer::onClipboardChange()
   // now notify client that somebody changed the clipboard (unless
   // we're the owner).
   if (!MSWindowsClipboard::isOwnedByDeskflow()) {
-    if (m_ownClipboard) {
+    if (m_clipboardArmed) {
+      // A lost-ownership event normally fires only once. Stay armed
+      // after an echo so the next real user copy can still be reported.
+      const auto sequence = GetClipboardSequenceNumber();
+      if (sequence && sequence == m_ignoredClipboardSequence) {
+        return;
+      }
+      MSWindowsClipboard src(m_window);
+      if (!m_clipboardGuard.shouldReport(src)) {
+        m_ignoredClipboardSequence = sequence;
+        return;
+      }
       LOG_DEBUG("clipboard changed: lost ownership");
-      m_ownClipboard = false;
+      m_clipboardArmed = false;
       sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
       sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardSelection);
     }
-  } else if (!m_ownClipboard) {
+  } else if (!m_clipboardArmed) {
     LOG_DEBUG("clipboard changed: %s owned", kAppId);
-    m_ownClipboard = true;
+    m_clipboardArmed = true;
   }
 }
 

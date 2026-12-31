@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "deskflow/ClipboardLoopGuard.h"
 #include "deskflow/PlatformComputer.h"
 #include "platform/OSXClipboard.h"
 #include "platform/OSXPowerManager.h"
@@ -257,6 +258,7 @@ private:
 
   // clipboards
   OSXClipboard m_pasteboard;
+  ClipboardLoopGuard m_clipboardGuard;
   uint32_t m_sequenceNumber;
 
   // screen saver stuff

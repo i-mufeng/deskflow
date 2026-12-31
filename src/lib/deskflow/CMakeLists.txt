@@ -36,6 +36,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ClipboardTypes.h
   Clipboard.cpp
   Clipboard.h
+  ClipboardLoopGuard.cpp
+  ClipboardLoopGuard.h
   ClipboardChunk.cpp
   ClipboardChunk.h
   Computer.cpp

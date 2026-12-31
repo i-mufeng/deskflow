@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "deskflow/ClipboardLoopGuard.h"
 #include "deskflow/PlatformComputer.h"
 #include "platform/MSWindowsHook.h"
 #include "platform/MSWindowsPowerManager.h"
@@ -302,7 +303,9 @@ private:
   // owner and as a link in the clipboard viewer chain.
   HWND m_window = nullptr;
   DWORD m_clipboardSequenceNumber = 0;
-  bool m_ownClipboard = false;
+  DWORD m_ignoredClipboardSequence = 0;
+  bool m_clipboardArmed = false;
+  ClipboardLoopGuard m_clipboardGuard;
 
   // one desk per desktop and a cond var to communicate with it
   MSWindowsDesks *m_desks = nullptr;

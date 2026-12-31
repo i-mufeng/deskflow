@@ -839,15 +839,18 @@ bool OSXComputer::setClipboard(ClipboardID, const IClipboard *src)
 {
   if (src != nullptr) {
     LOG_DEBUG("setting clipboard");
-    Clipboard::copy(&m_pasteboard, src);
+    if (!Clipboard::copy(&m_pasteboard, src)) {
+      return false;
+    }
   }
+  m_clipboardGuard.remoteWrite(src);
   return true;
 }
 
 void OSXComputer::checkClipboards()
 {
   LOG_VERBOSE("checking clipboard");
-  if (m_pasteboard.synchronize()) {
+  if (m_pasteboard.synchronize() && m_clipboardGuard.shouldReport(m_pasteboard)) {
     LOG_DEBUG("clipboard changed");
     sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
     sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardSelection);
@@ -880,12 +883,12 @@ void OSXComputer::screensaver(bool activate)
 
 void OSXComputer::resetOptions()
 {
-  // no options
+  m_clipboardGuard = {};
 }
 
-void OSXComputer::setOptions(const OptionsList &)
+void OSXComputer::setOptions(const OptionsList &options)
 {
-  // no options
+  m_clipboardGuard.configure(options);
 }
 
 void OSXComputer::setSequenceNumber(uint32_t seqNum)
