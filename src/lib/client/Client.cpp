@@ -19,6 +19,7 @@
 #include "deskflow/Clipboard.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
+#include "deskflow/FileTransfer.h"
 #include "deskflow/IPlatformComputer.h"
 #include "deskflow/PacketStreamFilter.h"
 #include "deskflow/ProtocolTypes.h"
@@ -657,9 +658,9 @@ void Client::handleClipboardGrabbed(const Event &event)
   m_sentClipboard[info->m_id] = false;
   m_timeClipboard[info->m_id] = 0;
 
-  // if we're not the active computer then send the clipboard now,
-  // otherwise we'll wait until we leave.
-  if (!m_active) {
+  // A file offer is just an ID. Send it even before pointer handoff so
+  // the user can paste using the other computer's own keyboard.
+  if (!m_active || FileTransfer::localFiles()) {
     sendClipboard(info->m_id);
   }
 }

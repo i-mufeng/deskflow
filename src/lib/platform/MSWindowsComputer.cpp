@@ -21,6 +21,7 @@
 #include "deskflow/ClientApp.h"
 #include "deskflow/Clipboard.h"
 #include "deskflow/DisplayException.h"
+#include "deskflow/FileTransfer.h"
 #include "deskflow/KeyMap.h"
 #include "platform/MSWindowsClipboard.h"
 #include "platform/MSWindowsDesks.h"
@@ -1357,7 +1358,10 @@ void MSWindowsComputer::onClipboardChange()
   // now notify client that somebody changed the clipboard (unless
   // we're the owner).
   if (!MSWindowsClipboard::isOwnedByDeskflow()) {
-    if (m_clipboardArmed) {
+    // Each Explorer copy is a new offer, even if ownership hasn't returned
+    // to Deskflow since the previous copy.
+    const bool files = IsClipboardFormatAvailable(CF_HDROP) && FileTransfer::available();
+    if (m_clipboardArmed || files) {
       // A lost-ownership event normally fires only once. Stay armed
       // after an echo so the next real user copy can still be reported.
       const auto sequence = GetClipboardSequenceNumber();
@@ -1370,7 +1374,10 @@ void MSWindowsComputer::onClipboardChange()
         return;
       }
       LOG_DEBUG("clipboard changed: lost ownership");
-      m_clipboardArmed = false;
+      FileTransfer::localChange(files);
+      m_clipboardArmed = files;
+      if (files)
+        m_ignoredClipboardSequence = sequence;
       sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
       sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardSelection);
     }

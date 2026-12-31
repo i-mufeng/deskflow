@@ -117,3 +117,10 @@ std::string Clipboard::marshall() const
 {
   return IClipboard::marshall(this);
 }
+
+bool Clipboard::hasFiles() const
+{
+  std::scoped_lock lock{m_mutex};
+  constexpr auto index = static_cast<int>(Format::Files);
+  return m_added[index] && !m_data[index].empty();
+}

@@ -41,6 +41,7 @@ public:
   unmarshalled to restore the clipboard and return the buffer.
   */
   std::string marshall() const;
+  bool hasFiles() const;
 
   //@}
 

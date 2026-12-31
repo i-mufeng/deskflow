@@ -13,6 +13,7 @@
 #include "deskflow/AppUtil.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
+#include "deskflow/FileTransfer.h"
 #include "deskflow/IPlatformComputer.h"
 #include "deskflow/OptionTypes.h"
 #include "deskflow/PacketStreamFilter.h"
@@ -1207,8 +1208,8 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
     }
   }
 
-  if (grabber == m_primaryClient && m_active != m_primaryClient) {
-    LOG_DEBUG("clipboard grabbed while active computer was changed, resending clipboard data");
+  if (grabber == m_primaryClient && (m_active != m_primaryClient || FileTransfer::localFiles())) {
+    LOG_DEBUG("sending clipboard change immediately");
     onClipboardChanged(m_primaryClient, info->m_id, clipboard.m_clipboardSeqNum);
   }
 }
@@ -1475,8 +1476,16 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
     client->setClipboardDirty(id, client != sender);
   }
 
-  // send the new clipboard to the active computer
-  m_active->setClipboard(id, &clipboard.m_clipboard);
+  // File offers must reach the paired desktop even when the mouse hasn't
+  // crossed the edge yet. Keep the usual lazy policy for text and images.
+  if (m_clientSet.size() == 2 && FileTransfer::available() && clipboard.m_clipboard.hasFiles()) {
+    for (const auto &[name, client] : m_clients) {
+      if (client != sender)
+        client->setClipboard(id, &clipboard.m_clipboard);
+    }
+  } else {
+    m_active->setClipboard(id, &clipboard.m_clipboard);
+  }
 }
 
 void Server::onScreensaver(bool activated)

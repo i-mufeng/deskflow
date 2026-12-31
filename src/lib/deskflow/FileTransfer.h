@@ -18,6 +18,11 @@ namespace FileTransfer {
 void start();
 void stop();
 
+// Called on the core event thread when native clipboard ownership changes.
+bool available();
+void localChange(bool files);
+bool localFiles();
+
 // Native clipboard adapters. File paths are never serialized here.
 std::string offer(const QStringList &absolutePaths);
 bool valid(const std::string &token);

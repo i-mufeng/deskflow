@@ -21,6 +21,7 @@
 #include "deskflow/ClientApp.h"
 #include "deskflow/Clipboard.h"
 #include "deskflow/DisplayInvalidException.h"
+#include "deskflow/FileTransfer.h"
 #include "deskflow/KeyMap.h"
 #include "mt/CondVar.h"
 #include "mt/Lock.h"
@@ -692,7 +693,9 @@ void OSXComputer::hideCursor()
 void OSXComputer::enable()
 {
   // watch the clipboard
-  m_clipboardTimer = m_events->newTimer(1.0, nullptr);
+  // Keep a quick copy on the Mac followed by a paste on a separate
+  // keyboard responsive, even without a Deskflow screen transition.
+  m_clipboardTimer = m_events->newTimer(0.25, nullptr);
   m_events->addHandler(EventTypes::Timer, m_clipboardTimer, [this](const auto &) { checkClipboards(); });
 
   m_axTimer = m_events->newTimer(1.0, nullptr);
@@ -851,6 +854,7 @@ void OSXComputer::checkClipboards()
 {
   LOG_VERBOSE("checking clipboard");
   if (m_pasteboard.synchronize() && m_clipboardGuard.shouldReport(m_pasteboard)) {
+    FileTransfer::localChange(m_pasteboard.has(IClipboard::Format::Files));
     LOG_DEBUG("clipboard changed");
     sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
     sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardSelection);

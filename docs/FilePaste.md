@@ -8,15 +8,19 @@ stream inside the same connection.
 
 1. Select local files or directories in Explorer or Finder and copy with
    Ctrl+C on Windows or Command+C on macOS.
-2. Move the pointer to the other computer with Deskflow. Open the destination
-   in its file manager. Press Ctrl+V in Explorer or Command+V in Finder.
-3. Keep the destination active. For longer transfers either side can cancel
-   in the progress window. If focus changes, return to the destination and
-   paste again. The native file manager handles duplicate names and the
-   final local copy.
+2. Focus a file manager or a chat composer that accepts local file pastes
+   on the other computer. Use Ctrl+V on Windows or Command+V on macOS.
+   You can use either computer's own keyboard without moving the pointer
+   across the edge. Allow a moment for clipboard synchronization.
+3. Keep the destination active. Either side can cancel in the progress
+   window. If focus changes, return to the destination and paste again.
+   The target app handles attachment previews, uploads, and any restrictions
+   on file size or folders. Deskflow never presses Send or Enter. Some apps
+   start uploading immediately on paste, so verify the conversation first.
 
 Use the keyboard for the first paste. The pending offer is a private clipboard
-type and does not enable the Paste menu. Dragging, cut/move, network paths,
+type and does not enable the Paste menu. Known terminal and password manager
+windows are excluded from automatic paste. Dragging, cut/move, network paths,
 filesystem links and virtual files are outside this feature. On a Windows
 keyboard controlling a Mac, the default Command modifier is the Windows key.
 The Mac needs Accessibility permission for the installed Deskflow app.

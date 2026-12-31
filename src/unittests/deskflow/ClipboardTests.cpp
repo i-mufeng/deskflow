@@ -61,6 +61,29 @@ void ClipboardTests::basicText()
   clipboard.close();
 }
 
+void ClipboardTests::fileOfferRoundTrip()
+{
+  using enum IClipboard::Format;
+  Clipboard source, target;
+  const std::string token = "DFF10123456789abcdef0123456789abcdef";
+  QVERIFY(!source.hasFiles());
+  QVERIFY(source.open(1));
+  source.add(Files, token);
+  source.close();
+  QVERIFY(source.hasFiles());
+  const auto data = source.marshall();
+  QCOMPARE(data.size(), token.size() + 12);
+  target.unmarshall(data, 1);
+  QVERIFY(target.hasFiles());
+  QVERIFY(target.open(2));
+  QCOMPARE(target.get(Files), token);
+  QVERIFY(!target.has(Text));
+  QVERIFY(target.empty());
+  target.add(Text, "message");
+  target.close();
+  QVERIFY(!target.hasFiles());
+}
+
 void ClipboardTests::longerText()
 {
   std::string text;

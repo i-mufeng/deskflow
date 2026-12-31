@@ -16,6 +16,7 @@ private Q_SLOTS:
   void initTestCase();
   void basicFunction();
   void basicText();
+  void fileOfferRoundTrip();
   void longerText();
   void htmlText();
   void dualText();

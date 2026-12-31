@@ -154,6 +154,7 @@ struct Link : std::enable_shared_from_this<Link>
   std::weak_ptr<Job> job;
   QByteArray token;
   QStringList paths;
+  bool filesCopied = false;
   QElapsedTimer offered;
   std::atomic_bool requested{false};
 };
@@ -326,6 +327,7 @@ std::shared_ptr<Link> activePeer()
 void disconnectFiles(const std::shared_ptr<Link> &link)
 {
   link->ready = false;
+  link->filesCopied = false;
   link->token.clear();
   link->paths.clear();
   std::scoped_lock lock(link->mutex);
@@ -507,6 +509,26 @@ bool valid(const std::string &token)
          token.find_first_not_of("0123456789abcdef", 4) == std::string::npos;
 }
 
+bool available()
+{
+  return activePeer() != nullptr;
+}
+
+void localChange(bool files)
+{
+  if (const auto link = activePeer()) {
+    link->filesCopied = files;
+    link->paths.clear();
+    link->token.clear();
+  }
+}
+
+bool localFiles()
+{
+  const auto link = activePeer();
+  return link && link->filesCopied;
+}
+
 std::string offer(const QStringList &paths)
 {
   const auto link = activePeer();
@@ -514,7 +536,7 @@ std::string offer(const QStringList &paths)
     return {};
   // Clipboard and selection map to the same native clipboard. Both reads
   // must give the receiver the same token.
-  if (paths != link->paths || !link->offered.isValid() || link->offered.hasExpired(1500)) {
+  if (paths != link->paths || !link->offered.isValid() || link->offered.hasExpired(offerLifetime)) {
     link->paths = paths;
     link->token = "DFF1" + QUuid::createUuid().toRfc4122().toHex();
     link->offered.start();
@@ -528,6 +550,7 @@ void accept(const std::string &data)
   const auto link = activePeer();
   if (!link || !valid(data))
     return;
+  localChange(false);
   const auto token = QByteArray::fromStdString(data);
   QMetaObject::invokeMethod(controller.get(), [link, token] { controller->arm(link, token); }, Qt::QueuedConnection);
 }
