@@ -1,5 +1,5 @@
 > [!NOTE]
-> **剪贴板修复版 · Clipboard fork**　基于 Deskflow v1.27.0，适用于 Windows x64 与 Apple Silicon Mac。
+> **剪贴板修复版 · Clipboard fork**　基于 Deskflow v1.27.0，适用于 Windows x64、Apple Silicon 和 Intel Mac。
 > 请从 [Clipboard packages](https://github.com/i-mufeng/deskflow/actions/workflows/clipboard-packages.yml) 最近成功的运行中下载两端程序。
 > [修复说明与验证方法](../docs/ClipboardFix.md) · 下方原项目的下载按钮仍指向上游版本。
 

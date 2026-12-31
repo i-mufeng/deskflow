@@ -1,25 +1,56 @@
 # SPDX-FileCopyrightText: (C) 2026 Deskflow Contributors
 # SPDX-License-Identifier: MIT
 
-name: Package Deskflow for Apple Silicon
+name: Package Deskflow for macOS
 description: Build, test, and ad-hoc sign a self-contained macOS 14+ application
 
 runs:
   using: composite
   steps:
-    - name: Install Qt and OpenSSL
-      uses: ./.github/actions/install-dependencies
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4
+      env:
+        AQT_CONFIG: ${{ github.workspace }}/.github/actions/install-dependencies/aqt.ini
       with:
-        qt-version: "6.11.3"
+        version: "6.11.3"
+        cache: true
+        cache-key-prefix: clipboard-qt-${{ runner.arch }}
+        aqtsource: git+https://github.com/miurahr/aqtinstall.git@16db45a70b5905ad596941b223469bc86a56901e
+
+    - name: Select app architectures
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ "$(uname -m)" == x86_64 ]]; then
+          lipo "$QT_ROOT_DIR/lib/QtCore.framework/QtCore" -verify_arch x86_64 arm64
+          echo 'MAC_ARCHS=x86_64;arm64' >> "$GITHUB_ENV"
+          echo 'MAC_ARCHIVE=Deskflow-macOS-universal.zip' >> "$GITHUB_ENV"
+        else
+          echo 'MAC_ARCHS=arm64' >> "$GITHUB_ENV"
+          echo 'MAC_ARCHIVE=Deskflow-macOS-arm64.zip' >> "$GITHUB_ENV"
+        fi
+
+    - name: Cache static OpenSSL for the deployment target
+      id: ssl
+      uses: actions/cache@v5
+      with:
+        path: ${{ runner.temp }}/deskflow-ssl
+        key: clipboard-macos14-${{ runner.arch }}-openssl-3.5.10-v1
+
+    - name: Build static OpenSSL for each target
+      if: steps.ssl.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash .github/actions/clipboard-macos/openssl.sh
 
     - name: Build the application and test executables
       shell: bash
       run: |
         set -euo pipefail
-        test "$(uname -m)" = arm64
+        ssl="$RUNNER_TEMP/deskflow-ssl"
         cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14 \
-          -DOPENSSL_ROOT_DIR="$(brew --prefix openssl)" \
+          -DCMAKE_OSX_ARCHITECTURES="$MAC_ARCHS" -DCMAKE_OSX_DEPLOYMENT_TARGET=14 \
+          -DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_INCLUDE_DIR="$ssl/include" \
+          -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.a" -DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.a" \
           -DBUILD_OSX_BUNDLE=ON -DBUILD_INSTALLER=OFF \
           -DBUILD_TESTS=ON -DSKIP_BUILD_TESTS=ON
         cmake --build build --config Release --parallel 4
@@ -47,21 +78,25 @@ runs:
         # Deploy the core alongside the GUI. No development entitlements,
         # Apple Developer account or notarization credentials are required.
         macdeployqt "$app" -executable="$app/Contents/MacOS/deskflow-core" -codesign=-
-        ditto -c -k --keepParent "$app" Deskflow-macOS-arm64.zip
+        ditto -c -k --keepParent "$app" "$MAC_ARCHIVE"
 
     - name: Verify the unpacked signature, dependencies and both executables
       shell: bash
       run: |
         set -euo pipefail
         dest="$(mktemp -d)"
-        ditto -x -k Deskflow-macOS-arm64.zip "$dest"
+        ditto -x -k "$MAC_ARCHIVE" "$dest"
         app="$dest/Deskflow.app"
         codesign --verify --deep --strict --verbose=2 "$app"
         test -d "$app/Contents/Frameworks/QtCore.framework"
         test -f "$app/Contents/PlugIns/platforms/libqcocoa.dylib"
+        IFS=';' read -ra architectures <<< "$MAC_ARCHS"
+        for binary in "$app/Contents/Frameworks/QtCore.framework/QtCore" "$app/Contents/PlugIns/platforms/libqcocoa.dylib"; do
+          lipo "$binary" -verify_arch "${architectures[@]}"
+        done
         for name in Deskflow deskflow-core; do
           exe="$app/Contents/MacOS/$name"
-          lipo "$exe" -verify_arch arm64
+          lipo "$exe" -verify_arch "${architectures[@]}"
           otool -L "$exe" > "$dest/$name.deps"
           if grep -E '^[[:space:]]+/(Users/|opt/|usr/local/|private/|Volumes/)' "$dest/$name.deps"; then
             echo "::error::Unexpected non-system dependency in $name"
@@ -69,12 +104,12 @@ runs:
           fi
           env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin "$exe" --version
         done
-        shasum -a 256 Deskflow-macOS-arm64.zip >> "$GITHUB_STEP_SUMMARY"
+        shasum -a 256 "$MAC_ARCHIVE" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Upload the verified macOS app
       uses: actions/upload-artifact@v7
       with:
-        path: Deskflow-macOS-arm64.zip
+        path: ${{ env.MAC_ARCHIVE }}
         retention-days: 7
         archive: false
         if-no-files-found: error

@@ -9,7 +9,7 @@
 | 设备 | 选择与使用 |
 | --- | --- |
 | Windows x64 | 解压 `deskflow-windows-x64`。先试用里面的便携 ZIP，完整解压后运行 `deskflow.exe`。如需系统服务再考虑 MSI，安装程序沿用原项目的产品信息，可能升级现有安装。 |
-| macOS 14 及以上，Apple Silicon | 解压 `Deskflow-macOS-arm64.zip`，保留完整的 `Deskflow.app`。应用使用临时签名，未经 Apple 公证。首次运行时系统可能要求重新授予辅助功能权限。 |
+| macOS 14 及以上 | 默认的 `Deskflow-macOS-universal.zip` 同时支持 Intel 和 Apple Silicon。手动选择 ARM 运行器时只构建 `Deskflow-macOS-arm64.zip`。解压后保留完整的 `Deskflow.app`。应用使用临时签名，未经 Apple 公证。首次运行时系统可能要求重新授予辅助功能权限。 |
 
 自用构建没有发行者证书签名。切换前请保留原版、备份配置并停止原版 GUI 和核心进程。请使用同一构建中的完整程序及依赖，避免混用新旧核心、界面和服务。便携版使用独立设置，可能需要重新配对。恢复时退出测试版，再启动原版。上游更新不会自动包含本分支的补丁。
 

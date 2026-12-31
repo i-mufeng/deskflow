@@ -7,10 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       macos_runner:
-        description: Apple Silicon runner image
+        description: macOS runner (Intel builds a universal app)
         type: choice
-        default: macos-26
+        default: macos-15-intel
         options:
+          - macos-15-intel
           - macos-26
           - macos-15
 
@@ -18,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: clipboard-packages-${{ github.ref }}-${{ inputs.macos_runner || 'macos-26' }}
+  group: clipboard-packages-${{ github.ref }}-${{ inputs.macos_runner || 'macos-15-intel' }}
   cancel-in-progress: true
 
 jobs:
@@ -31,9 +32,9 @@ jobs:
           - name: Windows x64
             os: windows
             runner: windows-2022
-          - name: macOS arm64
+          - name: macOS
             os: macos
-            runner: ${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-26' }}
+            runner: ${{ inputs.macos_runner == 'macos-15' && 'macos-15' || inputs.macos_runner == 'macos-26' && 'macos-26' || 'macos-15-intel' }}
     runs-on: ${{ matrix.target.runner }}
     timeout-minutes: 45
     steps:
