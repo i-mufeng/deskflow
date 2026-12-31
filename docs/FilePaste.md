@@ -1,7 +1,7 @@
 # File paste between Windows and macOS
 
 This fork adds file copy and paste to one paired Windows and macOS desktop.
-Both computers need the DFP1 file paste protocol. Windows 1.27.0.11 works
+Both computers need the DFP1 file paste protocol. Windows 1.27.0.12 works
 with macOS 1.27.0.10. Enable clipboard sharing, TLS and
 peer fingerprint checks on the server. The normal clipboard size setting must
 be nonzero. It still limits text and images, while file bytes use a separate

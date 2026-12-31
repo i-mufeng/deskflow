@@ -167,7 +167,7 @@ struct Link : std::enable_shared_from_this<Link>
   Source source;
   bool filesCopied = false;
   QElapsedTimer offered;
-  std::atomic_bool requested{false};
+  QByteArray pendingRequest; // protected by mutex until the job is attached
 };
 
 // Exactly one worker for a user-initiated transfer. Disk work, including
@@ -352,6 +352,7 @@ void disconnectFiles(const std::shared_ptr<Link> &link)
   link->token.clear();
   link->source = {};
   std::scoped_lock lock(link->mutex);
+  link->pendingRequest.clear();
   if (auto job = link->job.lock())
     job->cancel();
 }
@@ -389,10 +390,15 @@ public:
 
   void request(const std::shared_ptr<Link> &link, const QByteArray &id, const Source &source)
   {
-    link->requested = false;
     // The user helper re-reads and validates its own clipboard at start.
     if (!link->ready || m_job || source.isEmpty() ||
         (source.userKey.isEmpty() && !FilePaste::sourceCurrent(source.paths))) {
+      {
+        std::scoped_lock lock(link->mutex);
+        if (link->pendingRequest != id)
+          return;
+        link->pendingRequest.clear();
+      }
       link->post('C', id);
       return;
     }
@@ -425,10 +431,12 @@ private:
     m_job = std::make_shared<Job>(link, id, source);
     {
       std::scoped_lock lock(link->mutex);
-      if (!link->ready) {
+      if (!link->ready || (!source.isEmpty() && link->pendingRequest != id)) {
         m_job.reset();
         return;
       }
+      if (!source.isEmpty())
+        link->pendingRequest.clear();
       link->job = m_job;
     }
     m_receiving = source.isEmpty();
@@ -673,9 +681,16 @@ bool Channel::receive()
   const auto id = packet.mid(1, requestSize);
   const auto body = packet.mid(1 + requestSize);
   if (op == 'R') {
-    if (body.size() != offerSize || body != m_link->token || !m_link->offered.isValid() ||
-        m_link->offered.hasExpired(offerLifetime) ||
-        m_link->requested.exchange(true)) {
+    bool accepted = false;
+    if (body.size() == offerSize && body == m_link->token && m_link->offered.isValid() &&
+        !m_link->offered.hasExpired(offerLifetime)) {
+      std::scoped_lock lock(m_link->mutex);
+      if (m_link->pendingRequest.isEmpty()) {
+        m_link->pendingRequest = id;
+        accepted = true;
+      }
+    }
+    if (!accepted) {
       m_link->post('C', id);
       return true;
     }
@@ -689,6 +704,9 @@ bool Channel::receive()
   std::shared_ptr<Job> job;
   {
     std::scoped_lock lock(m_link->mutex);
+    // The peer can cancel before the GUI thread creates the sending job.
+    if (op == 'C' && m_link->pendingRequest == id)
+      m_link->pendingRequest.clear();
     job = m_link->job.lock();
   }
   if (job && job->id == id)

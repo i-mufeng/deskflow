@@ -331,19 +331,11 @@ bool MSWindowsComputer::setClipboard(ClipboardID, const IClipboard *src)
     if (!Clipboard::copy(&dst, src)) {
       return false;
     }
-  } else {
-    // assert clipboard ownership
-    if (!dst.open(0)) {
-      return false;
-    }
-    const bool claimed = dst.empty();
-    dst.close();
-    if (!claimed) {
-      return false;
-    }
   }
+  // A grab only says the peer may have new data. Preserve the current
+  // clipboard until the payload arrives, and ignore its old generation.
   m_clipboardGuard.remoteWrite(src);
-  m_ignoredClipboardSequence = 0;
+  m_ignoredClipboardSequence = src ? 0 : GetClipboardSequenceNumber();
   m_clipboardArmed = true;
   return true;
 }

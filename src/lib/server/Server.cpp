@@ -496,8 +496,8 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
     if (m_enableClipboard) {
       // send the clipboard data to new active computer
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
-        // Hackity hackity hack
-        if (m_clipboards[id].m_clipboard.marshall().size() > (m_maximumClipboardSize * 1024)) {
+        const auto size = m_clipboards[id].m_clipboard.marshall().size();
+        if (size <= sizeof(uint32_t) || size > (m_maximumClipboardSize * 1024)) {
           continue;
         }
         m_active->setClipboard(id, &m_clipboards[id].m_clipboard);
@@ -1456,6 +1456,8 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
     return;
 
   std::string data = clipboard.m_clipboard.marshall();
+  if (data.size() <= sizeof(uint32_t))
+    return;
   if (data.size() > m_maximumClipboardSize * 1024) {
     LOG_WARN("not sending clipboard data, exceeds limit: %i KB", m_maximumClipboardSize);
     return;

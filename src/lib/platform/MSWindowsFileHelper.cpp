@@ -140,13 +140,13 @@ void MSWindowsFileMonitor::run()
     lock.unlock();
     Result result{seq};
     QByteArray reply;
-    for (int attempt = 0; attempt < 6 && !m_stopping && GetClipboardSequenceNumber() == seq; ++attempt) {
+    for (int attempt = 0; attempt < 10 && !m_stopping && GetClipboardSequenceNumber() == seq; ++attempt) {
       reply = exchange(child, "Q", m_stopping);
       if (reply != "B" && !reply.isEmpty())
         break;
       if (reply.isEmpty() && attempt >= 1)
         break;
-      std::this_thread::sleep_for(15ms * (attempt + 1));
+      std::this_thread::sleep_for(25ms * (attempt + 1));
     }
     if (reply.size() == 5 + WindowsFileSession::keySize && reply[0] == 'F' &&
         qFromBigEndian<quint32>(reply.constData() + 5) == seq) {
@@ -155,13 +155,26 @@ void MSWindowsFileMonitor::run()
         result.count = count;
         result.key = reply.mid(5);
       }
-    } else if (!m_stopping && reply != "-" && GetClipboardSequenceNumber() == seq) {
-      LOG_WARN("user file clipboard could not be read");
     }
     lock.lock();
     if (!m_stopping && m_requested == seq) {
-      m_result = result;
-      PostMessageW(m_window, updated, seq, 0);
+      // Delayed rendering can advance the clipboard generation during Q.
+      // Recheck it even if Windows has coalesced the update notifications.
+      const auto current = GetClipboardSequenceNumber();
+      if (current && current != seq) {
+        m_requested = current;
+        continue;
+      }
+      if (reply == "-" || result.count) {
+        m_result = result;
+        PostMessageW(m_window, updated, seq, 0);
+      } else {
+        // An unavailable helper or a clipboard lock is not an empty
+        // selection. A later screen switch can retry the same generation.
+        m_requested = 0;
+        m_result = {};
+        LOG_WARN("user file clipboard unavailable, retry on next copy or screen switch");
+      }
     }
   }
 }
