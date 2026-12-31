@@ -301,7 +301,6 @@ QStringList MSWindowsClipboard::filePaths()
   // DragQueryFile scans the list for each item. Bound work done while the
   // system clipboard is open. Directories are traversed later, on demand.
   if (count > 4096) {
-    LOG_WARN("too many files selected for clipboard sharing");
     return {};
   }
   QStringList paths;

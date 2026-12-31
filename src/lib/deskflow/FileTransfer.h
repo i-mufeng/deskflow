@@ -5,6 +5,7 @@
 
 #include "deskflow/OptionTypes.h"
 
+#include <QByteArray>
 #include <QStringList>
 #include <memory>
 #include <string>
@@ -25,6 +26,9 @@ bool localFiles();
 
 // Native clipboard adapters. File paths are never serialized here.
 std::string offer(const QStringList &absolutePaths);
+#ifdef Q_OS_WIN
+std::string offerUserFiles(const QByteArray &key, quint32 count);
+#endif
 bool valid(const std::string &token);
 void accept(const std::string &token);
 

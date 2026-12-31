@@ -31,6 +31,7 @@
 #include <vector>
 
 #if defined(Q_OS_WIN)
+#include "platform/MSWindowsFileHelper.h"
 #include <qt_windows.h>
 #include <shlobj.h>
 #include <wtsapi32.h>
@@ -130,6 +131,16 @@ QString stageTemplate(const QString &temp)
 } // namespace
 
 class Job;
+// A service offer contains only a key. The matching paths stay inside
+// the interactive user's process and are never opened by the service.
+struct Source
+{
+  QStringList paths;
+  QByteArray userKey;
+  bool isEmpty() const { return paths.isEmpty() && userKey.isEmpty(); }
+  bool operator==(const Source &) const = default;
+};
+
 struct Link : std::enable_shared_from_this<Link>
 {
   // Queue writes on Deskflow's event loop so packet headers and payloads can
@@ -153,7 +164,7 @@ struct Link : std::enable_shared_from_this<Link>
   std::atomic_bool ready{false};
   std::weak_ptr<Job> job;
   QByteArray token;
-  QStringList paths;
+  Source source;
   bool filesCopied = false;
   QElapsedTimer offered;
   std::atomic_bool requested{false};
@@ -164,12 +175,12 @@ struct Link : std::enable_shared_from_this<Link>
 class Job final : public QThread
 {
 public:
-  Job(std::shared_ptr<Link> peer, QByteArray request, QStringList sources)
-      : link(std::move(peer)), id(std::move(request)), paths(std::move(sources)) {}
+  Job(std::shared_ptr<Link> peer, QByteArray request, Source files)
+      : link(std::move(peer)), id(std::move(request)), source(std::move(files)) {}
 
   const std::shared_ptr<Link> link;
   const QByteArray id;
-  const QStringList paths; // empty when receiving
+  const Source source; // empty when receiving
   std::atomic_bool cancelled{false};
   std::atomic<qint64> bytes{0}, total{0};
   QString error;
@@ -190,9 +201,9 @@ public:
       std::scoped_lock lock(m_mutex);
       if (cancelled)
         return;
-      if (op == 'A' && !paths.isEmpty() && m_pending > 0)
+      if (op == 'A' && !source.isEmpty() && m_pending > 0)
         --m_pending;
-      else if (op == 'D' && paths.isEmpty() && m_inbox.size() < windowSize)
+      else if (op == 'D' && source.isEmpty() && m_inbox.size() < windowSize)
         m_inbox.push_back(payload);
       else {
         m_peerCancelled = op == 'C';
@@ -220,11 +231,22 @@ public:
 protected:
   void run() override
   {
-    UserFiles user;
-    if (user.base.isEmpty()) {
-      error = QStringLiteral("Cannot access the signed-in user's file area");
+    if (source.isEmpty()) {
+      UserFiles user;
+      if (user.base.isEmpty())
+        error = QStringLiteral("Cannot access the signed-in user's file area");
+      else
+        success = receiveFiles(user.base);
+#ifdef Q_OS_WIN
+    } else if (!source.userKey.isEmpty()) {
+      MSWindowsFileReader sender(source.userKey, cancelled);
+      success = sendFiles(sender);
+    } else if (MSWindowsUserProcess::required()) {
+      error = QStringLiteral("A user file helper is required for this selection");
+#endif
     } else {
-      success = paths.isEmpty() ? receiveFiles(user.base) : sendFiles();
+      FileSender sender(source.paths, [this] { return cancelled.load(); });
+      success = sendFiles(sender);
     }
     if (!success && !m_peerCancelled)
       link->post('C', id);
@@ -240,9 +262,8 @@ private:
     return !cancelled;
   }
 
-  bool sendFiles()
+  template <typename Sender> bool sendFiles(Sender &sender)
   {
-    FileSender sender(paths, [this] { return cancelled.load(); });
     while (!sender.done()) {
       std::unique_lock lock(m_mutex);
       if (!waitFor(lock, [&] { return m_pending < windowSize; }))
@@ -329,7 +350,7 @@ void disconnectFiles(const std::shared_ptr<Link> &link)
   link->ready = false;
   link->filesCopied = false;
   link->token.clear();
-  link->paths.clear();
+  link->source = {};
   std::scoped_lock lock(link->mutex);
   if (auto job = link->job.lock())
     job->cancel();
@@ -366,14 +387,16 @@ public:
     LOG_INFO("file paste offer ready");
   }
 
-  void request(const std::shared_ptr<Link> &link, const QByteArray &id, const QStringList &paths)
+  void request(const std::shared_ptr<Link> &link, const QByteArray &id, const Source &source)
   {
     link->requested = false;
-    if (!link->ready || m_job || !FilePaste::sourceCurrent(paths)) {
+    // The user helper re-reads and validates its own clipboard at start.
+    if (!link->ready || m_job || source.isEmpty() ||
+        (source.userKey.isEmpty() && !FilePaste::sourceCurrent(source.paths))) {
       link->post('C', id);
       return;
     }
-    begin(link, id, paths);
+    begin(link, id, source);
   }
 
 private:
@@ -397,9 +420,9 @@ private:
     });
   }
 
-  void begin(const std::shared_ptr<Link> &link, const QByteArray &id, const QStringList &paths)
+  void begin(const std::shared_ptr<Link> &link, const QByteArray &id, const Source &source)
   {
-    m_job = std::make_shared<Job>(link, id, paths);
+    m_job = std::make_shared<Job>(link, id, source);
     {
       std::scoped_lock lock(link->mutex);
       if (!link->ready) {
@@ -408,7 +431,7 @@ private:
       }
       link->job = m_job;
     }
-    m_receiving = paths.isEmpty();
+    m_receiving = source.isEmpty();
     m_attempt = m_receiving ? m_token : QByteArray{};
     const bool zh = QLocale::system().language() == QLocale::Chinese;
     m_caption = m_receiving ? (zh ? QStringLiteral("正在接收文件") : QStringLiteral("Receiving files"))
@@ -518,7 +541,7 @@ void localChange(bool files)
 {
   if (const auto link = activePeer()) {
     link->filesCopied = files;
-    link->paths.clear();
+    link->source = {};
     link->token.clear();
   }
 }
@@ -529,21 +552,33 @@ bool localFiles()
   return link && link->filesCopied;
 }
 
-std::string offer(const QStringList &paths)
+static std::string offerSource(const Source &source, qsizetype count)
 {
   const auto link = activePeer();
-  if (!link || paths.isEmpty())
+  if (!link || source.isEmpty() || !count)
     return {};
   // Clipboard and selection map to the same native clipboard. Both reads
   // must give the receiver the same token.
-  if (paths != link->paths || !link->offered.isValid() || link->offered.hasExpired(offerLifetime)) {
-    link->paths = paths;
+  if (source != link->source || !link->offered.isValid() || link->offered.hasExpired(offerLifetime)) {
+    link->source = source;
     link->token = "DFF1" + QUuid::createUuid().toRfc4122().toHex();
     link->offered.start();
-    LOG_INFO("offering %lld clipboard item(s) for file paste", static_cast<long long>(paths.size()));
+    LOG_INFO("offering %lld clipboard item(s) for file paste", static_cast<long long>(count));
   }
   return link->token.toStdString();
 }
+
+std::string offer(const QStringList &paths)
+{
+  return offerSource({paths, {}}, paths.size());
+}
+
+#ifdef Q_OS_WIN
+std::string offerUserFiles(const QByteArray &key, quint32 count)
+{
+  return offerSource({{}, key}, count);
+}
+#endif
 
 void accept(const std::string &data)
 {
@@ -644,8 +679,8 @@ bool Channel::receive()
       m_link->post('C', id);
       return true;
     }
-    QMetaObject::invokeMethod(controller.get(), [link = m_link, id, paths = m_link->paths] {
-      controller->request(link, id, paths);
+    QMetaObject::invokeMethod(controller.get(), [link = m_link, id, source = m_link->source] {
+      controller->request(link, id, source);
     }, Qt::QueuedConnection);
     return true;
   }

@@ -3,6 +3,13 @@
 
 if(WIN32)
   set(extra_libs platform version)
+  create_test(
+    NAME WindowsFileSessionTests
+    DEPENDS app
+    LIBS arch base io ${extra_libs}
+    SOURCE WindowsFileSessionTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+  )
 endif()
 
 create_test(

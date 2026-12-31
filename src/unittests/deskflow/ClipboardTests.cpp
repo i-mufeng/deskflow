@@ -68,6 +68,8 @@ void ClipboardTests::fileOfferRoundTrip()
   const std::string token = "DFF10123456789abcdef0123456789abcdef";
   QVERIFY(!source.hasFiles());
   QVERIFY(source.open(1));
+  source.add(Files, {});
+  QVERIFY(!source.has(Files));
   source.add(Files, token);
   source.close();
   QVERIFY(source.hasFiles());

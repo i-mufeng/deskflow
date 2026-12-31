@@ -1,7 +1,8 @@
 # File paste between Windows and macOS
 
 This fork adds file copy and paste to one paired Windows and macOS desktop.
-Install the same build on both computers. Enable clipboard sharing, TLS and
+Both computers need the DFP1 file paste protocol. Windows 1.27.0.11 works
+with macOS 1.27.0.10. Enable clipboard sharing, TLS and
 peer fingerprint checks on the server. The normal clipboard size setting must
 be nonzero. It still limits text and images, while file bytes use a separate
 stream inside the same connection.
@@ -26,6 +27,14 @@ keyboard controlling a Mac, the default Command modifier is the Windows key.
 The Mac needs Accessibility permission for the installed Deskflow app.
 
 ## Transfer lifecycle
+
+- On Windows, the service runs a second copy of the installed core in the
+  signed-in user's session with the argument `--user-file-helper`. It can
+  see Explorer file lists even when the service cannot. It uses private
+  inherited pipes, requires no separate app, and exits with the core.
+  A fresh worker rechecks the clipboard sequence and selection before
+  streaming any file bytes as the user. The service cannot supply paths.
+  Screen changes skip empty clipboards while the selection is pending.
 
 - The server announces DFP1 in the options list. Only supporting peers reply.
   File offers carry a random ID instead of a path. The source checks the

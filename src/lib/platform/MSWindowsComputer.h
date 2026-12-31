@@ -14,6 +14,7 @@
 #include "platform/MSWindowsPowerManager.h"
 
 #include <map>
+#include <memory>
 #include <string>
 
 #define WIN32_LEAN_AND_MEAN
@@ -21,6 +22,7 @@
 
 class EventQueueTimer;
 class MSWindowsDesks;
+class MSWindowsFileMonitor;
 class MSWindowsKeyState;
 class MSWindowsScreenSaver;
 class Thread;
@@ -306,6 +308,7 @@ private:
   DWORD m_ignoredClipboardSequence = 0;
   bool m_clipboardArmed = false;
   ClipboardLoopGuard m_clipboardGuard;
+  std::unique_ptr<MSWindowsFileMonitor> m_userFiles;
 
   // one desk per desktop and a cond var to communicate with it
   MSWindowsDesks *m_desks = nullptr;

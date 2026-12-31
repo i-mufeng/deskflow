@@ -9,6 +9,8 @@ set(lib_name app)
 # arch
 if(WIN32)
   set(PLATFORM_CODE
+    WindowsFileSession.h
+    WindowsFileSession.cpp
     win32/AppUtilWindows.cpp
     win32/AppUtilWindows.h
   )

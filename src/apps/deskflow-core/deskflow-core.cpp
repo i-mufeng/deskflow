@@ -20,6 +20,8 @@
 
 #if defined(Q_OS_WIN)
 #include "arch/win32/ArchMiscWindows.h"
+#include "platform/MSWindowsFileHelper.h"
+#include <cstring>
 #endif
 
 #include <QApplication>
@@ -71,6 +73,10 @@ App *createApp(const CoreArgParser &parser, EventQueue &events, const QString &p
 int main(int argc, char **argv)
 {
 #if defined(Q_OS_WIN)
+  if (argc == 2 && std::strcmp(argv[1], "--user-file-helper") == 0) {
+    QCoreApplication helper(argc, argv);
+    return runWindowsFileHelper();
+  }
   ArchMiscWindows::setInstanceWin32(GetModuleHandle(nullptr));
 #endif
 

@@ -60,6 +60,11 @@ void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
     Clipboard::copy(&m_clipboard[id].m_clipboard, clipboard);
 
     std::string data = m_clipboard[id].m_clipboard.marshall();
+    // A zero-format header is not a pasteable clipboard. In particular,
+    // switching screens must not erase the other user's clipboard while a
+    // Windows file selection is still being resolved.
+    if (data.size() <= sizeof(uint32_t))
+      return;
 
     size_t size = data.size();
     LOG_DEBUG("sending clipboard %d to \"%s\"", id, getName().c_str());

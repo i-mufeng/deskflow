@@ -55,6 +55,10 @@ void Clipboard::add(Format format, const std::string &data)
     return;
   }
 
+  // A failed file selection is not a clipboard format. Serializing it would
+  // make the receiving application clear the user's clipboard for no data.
+  if (format == Format::Files && data.empty())
+    return;
   const auto formatID = static_cast<int>(format);
   m_data[formatID] = data;
   m_added[formatID] = true;

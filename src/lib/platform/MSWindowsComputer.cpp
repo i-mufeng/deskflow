@@ -26,6 +26,7 @@
 #include "platform/MSWindowsClipboard.h"
 #include "platform/MSWindowsDesks.h"
 #include "platform/MSWindowsEventQueueBuffer.h"
+#include "platform/MSWindowsFileHelper.h"
 #include "platform/MSWindowsKeyState.h"
 #include "platform/MSWindowsScreenSaver.h"
 
@@ -185,6 +186,8 @@ void MSWindowsComputer::enable()
   m_events->addHandler(EventTypes::Timer, m_fixTimer, [this](const auto &) { handleFixes(); });
 
   // install our clipboard snooper
+  if (MSWindowsUserProcess::required())
+    m_userFiles = std::make_unique<MSWindowsFileMonitor>(m_window);
   if (!AddClipboardFormatListener(m_window)) {
     LOG_WARN("failed to add the clipboard format listener: %d", GetLastError());
   }
@@ -221,6 +224,7 @@ void MSWindowsComputer::disable()
   m_keyState->disable();
 
   // stop snooping the clipboard
+  m_userFiles.reset();
   if (!RemoveClipboardFormatListener(m_window)) {
     LOG_WARN("failed to remove the clipboard format listener: %d", GetLastError());
   }
@@ -357,7 +361,7 @@ void MSWindowsComputer::checkClipboards()
   // next reboot we do this double check.  clipboard ownership
   // won't be reflected on other computers until we leave but at
   // least the clipboard itself will work.
-  if (m_clipboardArmed) {
+  if (m_clipboardArmed || (m_userFiles && FileTransfer::available())) {
     onClipboardChange();
   }
 }
@@ -429,9 +433,30 @@ void *MSWindowsComputer::getEventTarget() const
 
 bool MSWindowsComputer::getClipboard(ClipboardID, IClipboard *dst) const
 {
+  if (m_userFiles && FileTransfer::available() && !MSWindowsClipboard::isOwnedByDeskflow()) {
+    const auto sequence = GetClipboardSequenceNumber();
+    const auto selection = m_userFiles->lookup(sequence);
+    if (selection && selection->count) {
+      if (sequence != GetClipboardSequenceNumber())
+        return false;
+      const auto offer = FileTransfer::offerUserFiles(selection->key, selection->count);
+      if (offer.empty() || !dst->open(sequence))
+        return false;
+      const bool ok = dst->empty();
+      if (ok)
+        dst->add(IClipboard::Format::Files, offer);
+      dst->close();
+      return ok;
+    }
+    // An outstanding lookup will post a notification when its result is
+    // ready. Never substitute an empty clipboard for a pending selection.
+    if (!selection && !IsClipboardFormatAvailable(CF_UNICODETEXT) && !IsClipboardFormatAvailable(CF_DIB))
+      return false;
+  }
+  if (m_userFiles && IsClipboardFormatAvailable(CF_HDROP))
+    return false;
   MSWindowsClipboard src(m_window);
-  Clipboard::copy(dst, &src);
-  return true;
+  return Clipboard::copy(dst, &src);
 }
 
 void MSWindowsComputer::getShape(int32_t &x, int32_t &y, int32_t &w, int32_t &h) const
@@ -945,6 +970,11 @@ bool MSWindowsComputer::onEvent(HWND, UINT msg, WPARAM wParam, LPARAM lParam, LR
 {
   switch (msg) {
 
+  case MSWindowsFileMonitor::updated:
+    if (m_userFiles && wParam == GetClipboardSequenceNumber() && FileTransfer::available())
+      onClipboardChange();
+    return true;
+
   case WM_CLIPBOARDUPDATE: {
     DWORD clipboardSequenceNumber = GetClipboardSequenceNumber();
     LOG_DEBUG("clipboard update: sequence number %d, current %d", clipboardSequenceNumber, m_clipboardSequenceNumber);
@@ -1360,16 +1390,25 @@ void MSWindowsComputer::onClipboardChange()
   if (!MSWindowsClipboard::isOwnedByDeskflow()) {
     // Each Explorer copy is a new offer, even if ownership hasn't returned
     // to Deskflow since the previous copy.
-    const bool files = IsClipboardFormatAvailable(CF_HDROP) && FileTransfer::available();
+    const auto sequence = GetClipboardSequenceNumber();
+    if (sequence && sequence == m_ignoredClipboardSequence)
+      return;
+    bool files = false;
+    if (FileTransfer::available()) {
+      if (m_userFiles) {
+        const auto selection = m_userFiles->lookup(sequence);
+        if (!selection)
+          return;
+        files = selection->count > 0;
+      } else {
+        files = IsClipboardFormatAvailable(CF_HDROP);
+      }
+    }
     if (m_clipboardArmed || files) {
       // A lost-ownership event normally fires only once. Stay armed
       // after an echo so the next real user copy can still be reported.
-      const auto sequence = GetClipboardSequenceNumber();
-      if (sequence && sequence == m_ignoredClipboardSequence) {
-        return;
-      }
       MSWindowsClipboard src(m_window);
-      if (!m_clipboardGuard.shouldReport(src)) {
+      if (!files && !m_clipboardGuard.shouldReport(src)) {
         m_ignoredClipboardSequence = sequence;
         return;
       }

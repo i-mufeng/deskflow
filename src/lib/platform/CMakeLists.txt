@@ -28,6 +28,10 @@ if(WIN32)
     MSWindowsClipboard.cpp
     MSWindowsClipboard.h
     MSWindowsFilePaste.cpp
+    MSWindowsFileHelper.h
+    MSWindowsFileHelper.cpp
+    MSWindowsUserProcess.h
+    MSWindowsUserProcess.cpp
     FilePaste.h
     MSWindowsClipboardAnyTextConverter.cpp
     MSWindowsClipboardAnyTextConverter.h
@@ -189,7 +193,7 @@ target_link_libraries(platform PUBLIC client ${libs})
 if(WIN32)
   # Native clipboard adapters register file offers with the core. Include
   # this dependency even when linking platform-only clipboard tests.
-  target_link_libraries(platform PRIVATE app)
+  target_link_libraries(platform PRIVATE app Userenv Advapi32 Wtsapi32)
 endif()
 
 if(UNIX)
