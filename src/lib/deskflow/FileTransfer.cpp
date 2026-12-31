@@ -5,6 +5,7 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "common/Settings.h"
+#include "deskflow/FileProgressDialog.h"
 #include "deskflow/FileStream.h"
 #include "deskflow/ProtocolTypes.h"
 #include "io/IStream.h"
@@ -14,8 +15,6 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QFileInfo>
-#include <QLocale>
-#include <QProgressDialog>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
@@ -441,25 +440,11 @@ private:
     }
     m_receiving = source.isEmpty();
     m_attempt = m_receiving ? m_token : QByteArray{};
-    const bool zh = QLocale::system().language() == QLocale::Chinese;
-    m_caption = m_receiving ? (zh ? QStringLiteral("正在接收文件") : QStringLiteral("Receiving files"))
-                            : (zh ? QStringLiteral("正在发送文件") : QStringLiteral("Sending files"));
-    m_dialog = std::make_unique<QProgressDialog>(
-        m_caption, zh ? QStringLiteral("取消") : QStringLiteral("Cancel"), 0, 0, nullptr,
-        Qt::Tool | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus
-    );
-    m_dialog->setWindowTitle(QStringLiteral("Deskflow"));
-    m_dialog->setAttribute(Qt::WA_ShowWithoutActivating);
-    m_dialog->setAttribute(Qt::WA_QuitOnClose, false);
-    m_dialog->setMinimumWidth(340);
-    m_dialog->setMinimumDuration(500);
-    m_dialog->setAutoClose(false);
-    m_dialog->setAutoReset(false);
-    connect(m_dialog.get(), &QProgressDialog::canceled, this, [this] {
+    m_dialog = std::make_unique<FileProgressDialog>(m_receiving);
+    connect(m_dialog.get(), &QDialog::rejected, this, [this] {
       if (m_job)
         m_job->cancel();
     });
-    m_dialog->setValue(0);
     LOG_INFO("file paste %s started", m_receiving ? "receive" : "send");
     m_job->start();
   }
@@ -485,12 +470,7 @@ private:
     }
     const auto bytes = m_job->bytes.load();
     const auto total = m_job->total.load();
-    if (total > 0 && !m_dialog->wasCanceled()) {
-      m_dialog->setMaximum(1000);
-      m_dialog->setValue(static_cast<int>(1000.0 * bytes / total));
-      m_dialog->setLabelText(m_caption + QStringLiteral("  %1 / %2")
-          .arg(QLocale().formattedDataSize(bytes), QLocale().formattedDataSize(total)));
-    }
+    m_dialog->setProgress(bytes, total);
     if (!m_job->isFinished())
       return;
     m_job->wait();
@@ -512,9 +492,8 @@ private:
   std::shared_ptr<Link> m_peer;
   QByteArray m_token, m_attempt;
   std::shared_ptr<Job> m_job;
-  std::unique_ptr<QProgressDialog> m_dialog;
+  std::unique_ptr<FileProgressDialog> m_dialog;
   bool m_receiving = false;
-  QString m_caption;
 };
 
 // Created before coreThread starts, destroyed after it joins.

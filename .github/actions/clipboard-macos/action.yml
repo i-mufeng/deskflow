@@ -63,7 +63,7 @@ runs:
         set -euo pipefail
         ctest --test-dir build/src/unittests --show-only=json-v1 \
           | jq -r '.tests[].name' > "$RUNNER_TEMP/registered-tests.txt"
-        for test_name in ClipboardTests ClipboardLoopGuardTests ClipboardLineEndingsTests OSXClipboardTests FileStreamTests; do
+        for test_name in ClipboardTests ClipboardLoopGuardTests ClipboardLineEndingsTests OSXClipboardTests FileStreamTests FileProgressDialogTests; do
           grep -Fx "$test_name" "$RUNNER_TEMP/registered-tests.txt"
         done
         ctest --test-dir build/src/unittests --no-tests=error --output-on-failure --timeout 90

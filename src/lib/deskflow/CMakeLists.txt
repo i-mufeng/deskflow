@@ -42,6 +42,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ClipboardLoopGuard.h
   ClipboardChunk.cpp
   ClipboardChunk.h
+  FileProgressDialog.cpp
+  FileProgressDialog.h
   FileStream.cpp
   FileStream.h
   FileTransfer.cpp

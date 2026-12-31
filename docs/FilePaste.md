@@ -19,6 +19,14 @@ stream inside the same connection.
    on file size or folders. Deskflow never presses Send or Enter. Some apps
    start uploading immediately on paste, so verify the conversation first.
 
+For transfers lasting more than half a second, version 1.27.0.13 shows
+progress in the bottom right of the monitor under the pointer. On Windows,
+use the title bar to minimize and the taskbar to restore. On macOS the
+Collapse button keeps a small progress indicator visible. Both controls
+leave the transfer running. Closing the window or choosing Cancel stops it.
+If you interact with the receiving computer during transfer, the files may
+need a second paste in the intended conversation after completion.
+
 Use the keyboard for the first paste. The pending offer is a private clipboard
 type and does not enable the Paste menu. Known terminal and password manager
 windows are excluded from automatic paste. Dragging, cut/move, network paths,

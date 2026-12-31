@@ -29,6 +29,14 @@ create_test(
 )
 
 create_test(
+  NAME FileProgressDialogTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs} Qt6::Widgets
+  SOURCE FileProgressDialogTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
   NAME FileStreamTests
   DEPENDS app
   LIBS arch base io ${extra_libs}
