@@ -14,15 +14,17 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 namespace {
 using namespace std::chrono_literals;
 constexpr auto quietPeriod = 5s;
-constexpr auto burstPeriod = 8s;
+constexpr auto burstPeriod = 12s;
 
 QByteArray digest(const std::string &data)
 {
-  return QCryptographicHash::hash(QByteArrayView(data.data(), static_cast<qsizetype>(data.size())), QCryptographicHash::Sha256);
+  const QByteArrayView bytes(data.data(), static_cast<qsizetype>(data.size()));
+  return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
 }
 } // namespace
 
@@ -108,9 +110,11 @@ bool ClipboardLoopGuard::observe(const IClipboard &clipboard, Clock::time_point 
     m_burstStart = now;
     m_changes = m_doublings = 0;
     m_paused = false;
-  } else if (!identical && !m_paused) {
+  } else if (!m_paused && (!identical || (!remote && !m_compareLast))) {
     // Catch 1 -> 2 -> 4 newlines, and format-only feedback (e.g. HTML
     // repeatedly added/removed) without collapsing intentional blank lines.
+    // Count local reacquisitions after empty grabs too: a competing sync
+    // service may write before the peer sends any clipboard payload.
     const bool doubled = m_last->breaks && current->breaks / 2 >= m_last->breaks;
     m_doublings = doubled ? m_doublings + 1 : 0;
     if (++m_changes >= 5 || m_doublings >= 2) {

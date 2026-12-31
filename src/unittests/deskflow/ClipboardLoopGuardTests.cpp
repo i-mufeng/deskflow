@@ -78,6 +78,31 @@ private Q_SLOTS:
     QVERIFY(m_guard.shouldReport(m_clip, m_start + 9s));
   }
 
+  void repeatedGrabsWithoutPayloadAreBounded()
+  {
+    copy("same");
+    QVERIFY(m_guard.shouldReport(m_clip, m_start));
+    for (int i = 1; i <= 10; ++i) {
+      const auto now = m_start + std::chrono::seconds(2 * i);
+      m_guard.remoteWrite(nullptr, now);
+      QCOMPARE(m_guard.shouldReport(m_clip, now), i < 5);
+    }
+    copy("fresh");
+    QVERIFY(m_guard.shouldReport(m_clip, m_start + 21s));
+  }
+
+  void isolatedBlankLineEditsArePreserved()
+  {
+    copy("A\nB");
+    QVERIFY(m_guard.shouldReport(m_clip, m_start));
+    copy("A\n\nB");
+    QVERIFY(m_guard.shouldReport(m_clip, m_start + 1s));
+    copy("A\n\nB\n");
+    QVERIFY(m_guard.shouldReport(m_clip, m_start + 2s));
+    copy("A\nB");
+    QVERIFY(m_guard.shouldReport(m_clip, m_start + 3s));
+  }
+
   void richTextRewritesAreBounded()
   {
     for (int i = 0; i <= 6; ++i) {

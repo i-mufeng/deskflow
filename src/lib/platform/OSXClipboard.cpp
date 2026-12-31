@@ -137,7 +137,9 @@ bool OSXClipboard::has(Format format) const
     return false;
 
   PasteboardItemID item;
-  PasteboardGetItemIdentifier(m_pboard, (CFIndex)1, &item);
+  if (PasteboardGetItemIdentifier(m_pboard, (CFIndex)1, &item) != noErr) {
+    return false;
+  }
 
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
     IOSXClipboardConverter *converter = *index;
@@ -165,7 +167,9 @@ std::string OSXClipboard::get(Format format) const
   if (m_pboard == nullptr)
     return result;
 
-  PasteboardGetItemIdentifier(m_pboard, (CFIndex)1, &item);
+  if (PasteboardGetItemIdentifier(m_pboard, (CFIndex)1, &item) != noErr) {
+    return {};
+  }
 
   // find the converter for the first clipboard format we can handle
   IOSXClipboardConverter *converter = nullptr;
